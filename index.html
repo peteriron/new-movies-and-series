@@ -20,8 +20,12 @@
 <header>
   <div class="bar">
     <strong class="brand">Ready to Watch</strong>
+    <label class="search"><span class="sr">Search all titles</span>
+      <input id="search" type="search" placeholder="Search title, story, genre or platform" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    </label>
     <label class="country"><span class="sr">Country</span>
       <select id="country">
+        <option value="ALL">Global</option>
         <option value="BE">Belgium</option>
         <option value="NL">Netherlands</option>
         <option value="GB">United Kingdom</option>
@@ -40,11 +44,14 @@
       <div class="segment" id="type" role="group" aria-label="Movies or series">
         <button data-v="all">All</button><button data-v="movie">Movies</button><button data-v="series">Series</button>
       </div>
+      <label><span class="sr">Genre</span>
+        <select id="genre"><option value="all">All genres</option></select>
+      </label>
       <label><span class="sr">Sort by</span>
         <select id="sort">
-          <option value="score">Best overall</option>
-          <option value="imdb">IMDb</option>
+          <option value="imdb">IMDb rating</option>
           <option value="rt">Rotten Tomatoes</option>
+          <option value="score">IMDb + Rotten Tomatoes</option>
           <option value="date">Newest</option>
         </select>
       </label>

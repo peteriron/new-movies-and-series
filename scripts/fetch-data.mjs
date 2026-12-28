@@ -1,9 +1,14 @@
-// Builds data/<COUNTRY>.json: titles that can be watched at home right now.
+// Builds data/<COUNTRY>.json: titles that can be watched at home right now,
+// and data/ALL.json, which merges every country for the Global view.
 // Source: JustWatch's public but undocumented GraphQL endpoint (non-commercial use only).
 // No API key or npm packages needed. Run: node scripts/fetch-data.mjs [BE NL ...]
-import { writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 
-const COUNTRIES = process.argv.length > 2 ? process.argv.slice(2) : ['BE', 'NL', 'GB', 'US'];
+const ALL = ['BE', 'NL', 'GB', 'US'];
+const COUNTRIES = process.argv.length > 2 ? process.argv.slice(2) : ALL;
+// Recent titles that came out over a year ago somewhere: not new in Global.
+const olderSomewhere = new Set();
+const releaseKey = i => `${i.id}/${i.season ?? ''}`;
 const OUT = new URL('../data/', import.meta.url);
 const NOW = new Date();
 const TODAY = NOW.toISOString().slice(0, 10);
@@ -12,7 +17,7 @@ const YEAR_AGO = new Date(NOW - 366 * 864e5).toISOString().slice(0, 10);
 const PAGE = 50;
 
 const OFFERS = `offers(country: $country, platform: WEB) {
-  monetizationType standardWebURL availableFromTime dateCreated
+  monetizationType presentationType standardWebURL availableFromTime dateCreated
   package { clearName icon } }`;
 const QUERY = `query Titles($country: Country!, $first: Int!, $after: String, $filter: TitleFilter, $sort: PopularTitlesSorting!) {
   popularTitles(country: $country, first: $first, after: $after, filter: $filter, sortBy: $sort) {
@@ -71,6 +76,7 @@ const KIND = { FLATRATE: 'stream', FLATRATE_AND_BUY: 'stream', ADS: 'free', FREE
 // Ad tiers and add-on channels are the same service to a viewer.
 const platformName = name => name
   .replace(/\s+(Standard|Basic)?\s*with Ads$/i, '')
+  .replace(/^Sky Showtime$/, 'SkyShowtime')
   .replace(/^Amazon Prime Video$/, 'Prime Video')
   .replace(/^Amazon Video$/, 'Amazon Video Store')
   .trim();
@@ -78,9 +84,9 @@ const CHANNEL = /\s+(Amazon|Apple TV) Channel$/;
 
 const offerDate = o => (o.availableFromTime || o.dateCreated || '').slice(0, 10);
 
-// Keeps only offers that work today: no cinema tickets, no pre-orders.
+// Keeps only offers that work today: no cinema tickets, pre-orders or discs.
 const watchable = offers => (offers || []).filter(o =>
-  KIND[o.monetizationType] && /^https:\/\//.test(o.standardWebURL || '') &&
+  KIND[o.monetizationType] && !/DVD|BLURAY/.test(o.presentationType) && /^https:\/\//.test(o.standardWebURL || '') &&
   !(o.availableFromTime && new Date(o.availableFromTime) > NOW));
 
 // The day a title could first be watched at home, never before its own release.
@@ -88,6 +94,30 @@ function homeDate(release, offers) {
   const first = offers.map(offerDate).filter(Boolean).sort()[0];
   if (!release) return first || null;
   return first && first > release ? first : release;
+}
+
+// Stores often report a movie's cinema premiere as its availability date, so
+// for them the day the offer was listed counts, and anything within two weeks
+// of the premiere is treated as a placeholder. Returns null for a movie that
+// has nothing but placeholders while it is still in cinemas.
+function movieHomeDate(release, offers, inCinemas) {
+  if (!release) return homeDate(release, offers);
+  const settled = new Date(+new Date(release) + 14 * 864e5).toISOString().slice(0, 10);
+  const isStore = o => o.monetizationType === 'RENT' || o.monetizationType === 'BUY';
+  const hadStoreRelease = offers.some(isStore);
+  const dates = offers.map(o => {
+    const from = (o.availableFromTime || '').slice(0, 10);
+    const listed = (o.dateCreated || '').slice(0, 10);
+    if (isStore(o)) {
+      const date = from > listed ? from : listed;
+      return date >= settled ? date : null;
+    }
+    // Streaming: trust the start date, unless it copies the premiere of a cinema movie.
+    const date = from && (from >= settled || !hadStoreRelease) ? from : listed;
+    return date >= release ? date : null;
+  }).filter(Boolean).sort();
+  if (dates.length) return dates[0];
+  return inCinemas && offers.every(isStore) ? null : release;
 }
 
 function platforms(offers) {
@@ -130,7 +160,9 @@ function convert(node) {
     }
   }
   if (!offers.length) return null;
-  date ??= homeDate(c.originalReleaseDate, offers);
+  date ??= node.objectType === 'MOVIE'
+    ? movieHomeDate(c.originalReleaseDate, offers, node.offers.some(o => o.monetizationType === 'CINEMA'))
+    : homeDate(c.originalReleaseDate, offers);
   if (!date || date > TODAY || (c.originalReleaseDate && c.originalReleaseDate > TODAY)) return null;
   const about = c.shortDescription || '';
   return {
@@ -157,26 +189,28 @@ function convert(node) {
 
 async function build(country) {
   const get = (type, extra, sort, max) => collect(country, { objectTypes: [type], ...extra }, sort, max);
-  const recent = [
-    ...await get('MOVIE', { releaseYear: { min: YEAR - 1 }, imdbVotes: { min: 300 } }, 'POPULAR', 600),
+  const [newMovies, newSeries] = await Promise.all([
+    get('MOVIE', { releaseYear: { min: YEAR - 1 }, imdbVotes: { min: 1000 } }, 'POPULAR', 600),
     // Series of any age: a new season counts as a new release.
-    ...await get('SHOW', { imdbVotes: { min: 300 } }, 'POPULAR', 600),
-  ];
-  const top = [
-    ...await get('MOVIE', { imdbVotes: { min: 50000 } }, 'IMDB_SCORE', 800),
-    ...await get('SHOW', { imdbVotes: { min: 25000 } }, 'IMDB_SCORE', 400),
-  ];
+    get('SHOW', { imdbVotes: { min: 1000 } }, 'POPULAR', 600),
+  ]);
+  const [topMovies, topSeries] = await Promise.all([
+    get('MOVIE', { imdbVotes: { min: 50000 } }, 'IMDB_SCORE', 800),
+    get('SHOW', { imdbVotes: { min: 25000 } }, 'IMDB_SCORE', 400),
+  ]);
   const items = new Map();
   const add = (nodes, flag, keep) => {
     for (const node of nodes) {
       const item = convert(node);
-      if (!item || !keep(item)) continue;
+      if (!item) continue;
+      if (item.recent && item.date < YEAR_AGO) olderSomewhere.add(releaseKey(item));
+      if (!keep(item)) continue;
       items.set(item.id, { ...items.get(item.id), ...item, [flag]: 1 });
     }
   };
   // "New" means new: an old film arriving on another service does not qualify.
-  add(recent, 'new', i => i.recent && i.date >= YEAR_AGO);
-  add(top, 'top', () => true);
+  add([...newMovies, ...newSeries], 'new', i => i.recent && i.date >= YEAR_AGO);
+  add([...topMovies, ...topSeries], 'top', () => true);
   const list = [...items.values()];
   const fresh = list.filter(i => i.new).length;
   const best = list.filter(i => i.top).length;
@@ -187,10 +221,40 @@ async function build(country) {
   console.log(`${country}: ${fresh} new, ${best} top, ${list.length} titles`);
 }
 
+async function buildGlobal() {
+  const groups = new Map();
+  for (const country of ALL) {
+    const { items } = JSON.parse(await readFile(new URL(`${country}.json`, OUT), 'utf8'));
+    for (const item of items) groups.set(item.id, [...(groups.get(item.id) || []), { country, item }]);
+  }
+  const items = [...groups.values()].map(group => {
+    // Countries can be a season apart: show the latest one, where it is available.
+    const season = Math.max(...group.map(g => g.item.season ?? 0));
+    const same = group.filter(g => (g.item.season ?? 0) === season);
+    const on = new Map();
+    for (const { country, item } of same) for (const p of item.on) {
+      const known = on.get(p.n);
+      if (!known) { on.set(p.n, { ...p, k: [...p.k], c: [country] }); continue; }
+      known.c.push(country);
+      known.k = [...new Set([...known.k, ...p.k])];
+      if (known.via && !p.via) { delete known.via; known.u = p.u; }
+    }
+    const merged = { ...same[0].item, date: same.map(g => g.item.date).sort()[0], on: [...on.values()] };
+    delete merged.new;
+    delete merged.top;
+    if (same.some(g => g.item.new) && merged.date >= YEAR_AGO && !olderSomewhere.has(releaseKey(merged))) merged.new = 1;
+    if (group.some(g => g.item.top)) merged.top = 1;
+    return merged;
+  }).filter(i => i.new || i.top);
+  await writeFile(new URL('ALL.json', OUT), JSON.stringify({ country: 'ALL', updated: NOW.toISOString(), items }));
+  console.log(`ALL: ${items.filter(i => i.new).length} new, ${items.filter(i => i.top).length} top, ${items.length} titles`);
+}
+
 await mkdir(OUT, { recursive: true });
 let failed = 0;
 await Promise.all(COUNTRIES.map(async country => {
   // A failing country keeps its previous file.
   try { await build(country); } catch (err) { failed++; console.error(`${country} failed: ${err.message}`); }
 }));
+await buildGlobal();
 if (failed) process.exitCode = 1;

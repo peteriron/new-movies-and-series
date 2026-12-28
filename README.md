@@ -4,6 +4,7 @@ A dark, phone-first web app that lists new movies and series you can watch at ho
 
 - **This month / This year:** titles that first became watchable at home in the last 30 days / 12 months. A new season counts; an old title moving to another service does not.
 - **All time:** the highest-rated titles you can watch now, sortable by IMDb or Rotten Tomatoes.
+- **Search:** any part of a title, story, genre or platform, across all lists. Title matches come first.
 - **Favorites:** stored in the browser on that device only.
 - Cinema-only, unreleased and pre-order titles are left out.
 
@@ -17,7 +18,7 @@ A dark, phone-first web app that lists new movies and series you can watch at ho
     node scripts/fetch-data.mjs        # refresh data (Node 22+, no packages)
     python3 -m http.server 8000        # then open http://localhost:8000
 
-To add a country, add its code to `COUNTRIES` in `scripts/fetch-data.mjs` and an option in `index.html`.
+To add a country, add its code to `ALL` in `scripts/fetch-data.mjs`, its name to `COUNTRIES` in `app.js` and an option in `index.html`. Global merges all of them.
 
 ## Data
 
@@ -25,6 +26,6 @@ To add a country, add its code to `COUNTRIES` in `scripts/fetch-data.mjs` and an
 
 Availability, scores and covers come from JustWatch's undocumented public endpoint. It is tolerated for private, non-commercial use at best, and can change without notice. For anything commercial or permanent, replace `scripts/fetch-data.mjs` with an official source, such as the TMDB API (availability) plus OMDb (IMDb and Rotten Tomatoes scores).
 
-"Best overall" averages the IMDb and Rotten Tomatoes scores, and pulls titles with few votes towards an average score.
+Lists are sorted by IMDb rating by default, highest first; new titles need at least 1,000 IMDb votes. "IMDb + Rotten Tomatoes" averages both scores, and pulls titles with few votes towards an average score.
 
 Not affiliated with JustWatch, IMDb or Rotten Tomatoes.
