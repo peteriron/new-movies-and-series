@@ -23,8 +23,8 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Fetch today's titles
@@ -44,12 +44,12 @@ jobs:
           git diff --cached --quiet || { git commit -m "Update data" && git push; }
       - name: Collect site
         run: mkdir _site && cp -r index.html style.css app.js manifest.webmanifest icons data _site/
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       - name: Report failed fetch
         if: steps.fetch.outcome == 'failure'
         run: echo "::error::Some countries could not be updated" && exit 1
