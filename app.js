@@ -15,7 +15,8 @@ const PAGE = 30;
 const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
 
-const state = { tab: 'month', type: 'all', genre: 'all', sort: 'imdb', access: 'any', country: 'ALL', platforms: [], ...load('rtw-settings-2', {}) };
+const DEFAULTS = { type: 'all', genre: 'all', sort: 'imdb', access: 'any', country: 'ALL', platforms: [] };
+const state = { tab: 'month', ...DEFAULTS, ...load('rtw-settings-2', {}) };
 const favs = load('rtw-favorites', {});
 let query = '';
 let items = [], byId = new Map(), shown = PAGE, request = 0, loadError = false;
@@ -130,6 +131,7 @@ function render() {
   $('heading').textContent = query ? `Results for “${query}”` : HEADINGS[state.tab][0];
   $('sub').textContent = query ? `${list.length} ${list.length === 1 ? 'title' : 'titles'} across all lists` : HEADINGS[state.tab][1];
   $('filters').hidden = isFav;
+  $('reset').hidden = isFav || isDefault();
   $('country').value = state.country;
   $('genre').value = state.genre;
   $('sort').value = state.sort;
@@ -145,7 +147,7 @@ function render() {
     $('empty').innerHTML = isFav ? '<p>Tap the heart on any movie or series to save it here for later.</p>'
       : loadError ? '<p>The list could not be loaded. Check your connection and try again.</p><button data-retry>Try again</button>'
       : !items.length ? '<p>Loading…</p>'
-      : `<p>Nothing matches ${query ? 'this search with the current' : 'these'} filters.</p><button data-reset>Clear filters</button>`;
+      : `<p>Nothing matches ${query ? 'this search with the current' : 'these'} filters.</p><button data-reset>Reset search and filters</button>`;
   }
 }
 
@@ -154,6 +156,17 @@ function update(changes) {
   save('rtw-settings-2', state);
   shown = PAGE;
   render();
+}
+
+const isDefault = () => !query && Object.keys(DEFAULTS).every(k => String(state[k]) === String(DEFAULTS[k]));
+
+// Back to the defaults for search, filters, sorting and country. Favorites stay.
+function reset(changes = {}) {
+  const reload = state.country !== DEFAULTS.country;
+  query = $('search').value = '';
+  update({ ...DEFAULTS, ...changes });
+  if (reload) loadCountry();
+  scrollTo(0, 0);
 }
 
 function openDetail(id) {
@@ -223,7 +236,8 @@ document.addEventListener('click', e => {
     $('platforms').scrollLeft = 0;
   }
   else if ('clear' in d) update({ platforms: [] });
-  else if ('reset' in d) update({ platforms: [], type: 'all', genre: 'all', access: 'any' });
+  else if (b === $('home')) reset({ tab: 'month' });
+  else if ('reset' in d) reset();
   else if ('retry' in d) loadCountry();
   else if ('fav' in d) { toggleFav(d.fav); if (b.closest('dialog')) $('detail').close(); }
   else if ('open' in d) openDetail(d.open);

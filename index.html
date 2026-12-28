@@ -19,7 +19,7 @@
 <body>
 <header>
   <div class="bar">
-    <strong class="brand">Ready to Watch</strong>
+    <button class="brand" id="home" title="Reset everything and go to This month">Ready to Watch</button>
     <label class="search"><span class="sr">Search all titles</span>
       <input id="search" type="search" placeholder="Search title, story, genre or platform" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     </label>
@@ -36,8 +36,10 @@
 </header>
 
 <main>
-  <h1 id="heading"></h1>
-  <p id="sub"></p>
+  <div class="head">
+    <div><h1 id="heading"></h1><p id="sub"></p></div>
+    <button id="reset" data-reset hidden>Reset</button>
+  </div>
 
   <div id="filters">
     <div class="row">
