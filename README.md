@@ -4,7 +4,7 @@ A dark, phone-first web app that lists new movies and series you can watch at ho
 
 - **This month / This year:** titles that first became watchable at home in the last 30 days / 12 months. A new season counts; an old title moving to another service does not.
 - **All time:** the highest-rated titles you can watch now, sortable by IMDb or Rotten Tomatoes.
-- **Search:** any part of a title, story, genre or platform, across all lists. Title matches come first.
+- **Search:** any part of a title, story, genre or platform, across all lists, in the selected sort order.
 - **Favorites:** stored in the browser on that device only.
 - Cinema-only, unreleased and pre-order titles are left out.
 

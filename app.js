@@ -48,21 +48,19 @@ const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const texts = new WeakMap();
 function textOf(i) {
   if (!texts.has(i)) {
-    const title = plain(i.title);
-    const rest = [i.year, i.t, i.about, ...i.genres.map(g => GENRES[g]), ...i.on.map(p => p.n)].filter(Boolean).join('\n');
-    texts.set(i, { title, all: `${title}\n${plain(rest)}` });
+    const parts = [i.title, i.year, i.t, i.about, ...i.genres.map(g => GENRES[g]), ...i.on.map(p => p.n)].filter(Boolean).join('\n');
+    texts.set(i, plain(parts));
   }
   return texts.get(i);
 }
 const words = () => plain(query).split(/\s+/);
-const inTitle = i => words().every(w => textOf(i).title.includes(w));
 
 const wanted = i => (state.type === 'all' || i.t === state.type) && (state.genre === 'all' || i.genres.includes(state.genre));
 
 function inTab() {
   if (query) {
     const saved = Object.values(favs).map(f => f.item).filter(i => !byId.has(i.id));
-    return [...items, ...saved].filter(i => words().every(w => textOf(i).all.includes(w)));
+    return [...items, ...saved].filter(i => words().every(w => textOf(i).includes(w)));
   }
   if (state.tab === 'fav') return Object.values(favs).sort((a, b) => b.added - a.added).map(f => byId.get(f.item.id) || f.item);
   if (state.tab === 'top') return items.filter(i => i.top);
@@ -73,11 +71,9 @@ function inTab() {
 function filtered() {
   // Favorites always show in full: a filter hiding a saved title looks like lost data.
   if (view() === 'fav') return inTab();
-  const list = inTab()
+  return inTab()
     .filter(i => wanted(i) && i.on.some(p => allows(p) && picked(p)))
     .sort(SORTS[state.sort] || SORTS.imdb);
-  // Someone typing a name wants that title before stories that mention it.
-  return query ? [...list.filter(inTitle), ...list.filter(i => !inTitle(i))] : list;
 }
 
 const scores = i => `<div class="scores"><span class="imdb"><b>${i.imdb.toFixed(1)}</b> IMDb</span>${

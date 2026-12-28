@@ -39,22 +39,40 @@ const QUERY = `query Titles($country: Country!, $first: Int!, $after: String, $f
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function request(variables, attempt = 1) {
-  try {
-    const res = await fetch('https://apis.justwatch.com/graphql', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ query: QUERY, variables }),
-      signal: AbortSignal.timeout(60000),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    if (json.errors) throw new Error(JSON.stringify(json.errors).slice(0, 400));
-    return json.data.popularTitles;
-  } catch (err) {
-    if (attempt >= 3) throw err;
-    await sleep(3000 * attempt);
-    return request(variables, attempt + 1);
+// One request at a time with a pause in between: this is someone else's server.
+// While a request waits out a rate limit, everything behind it waits too.
+let queue = Promise.resolve();
+let blocked = false;
+function request(variables) {
+  const result = queue.then(() => send(variables));
+  queue = result.catch(() => {}).then(() => sleep(400));
+  return result;
+}
+
+async function send(variables) {
+  for (let attempt = 1; ; attempt++) {
+    if (blocked) throw new Error('rate limited');
+    let wait = 3000 * attempt;
+    try {
+      const res = await fetch('https://apis.justwatch.com/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: QUERY, variables }),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (res.status === 429) {
+        wait = Math.min(Math.max(Number(res.headers.get('retry-after')) || 0, 30 * attempt), 120) * 1000;
+        blocked = attempt >= 4;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (json.errors) throw new Error(JSON.stringify(json.errors).slice(0, 400));
+      return json.data.popularTitles;
+    } catch (err) {
+      if (attempt >= 4) throw err;
+      console.log(`${err.message}, retrying in ${wait / 1000}s`);
+      await sleep(wait);
+    }
   }
 }
 
@@ -66,7 +84,6 @@ async function collect(country, filter, sort, max) {
     nodes.push(...page.edges.map(e => e.node));
     if (!page.pageInfo.hasNextPage) break;
     after = page.pageInfo.endCursor;
-    await sleep(300);
   }
   return nodes;
 }
@@ -256,5 +273,6 @@ await Promise.all(COUNTRIES.map(async country => {
   // A failing country keeps its previous file.
   try { await build(country); } catch (err) { failed++; console.error(`${country} failed: ${err.message}`); }
 }));
-await buildGlobal();
+// Global needs fresh data from every country; otherwise keep the previous file.
+if (!failed && ALL.every(c => COUNTRIES.includes(c))) await buildGlobal();
 if (failed) process.exitCode = 1;
