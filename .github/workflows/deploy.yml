@@ -26,9 +26,17 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - id: pages
+        uses: actions/configure-pages@v6
+      - name: Reuse data from the live site
+        run: node scripts/reuse-live-data.mjs "$SITE"
+        env:
+          SITE: ${{ steps.pages.outputs.base_url }}
       - name: Fetch today's titles
         id: fetch
-        # On failure the site uses the last saved snapshot; the last step still reports it.
+        # Once a day or by hand, not on every push: JustWatch limits requests.
+        # On failure the live data above is used; the last step still reports it.
+        if: github.event_name != 'push'
         continue-on-error: true
         run: node scripts/fetch-data.mjs
       - name: Save weekly snapshot
@@ -43,7 +51,6 @@ jobs:
           git diff --cached --quiet || { git commit -m "Update data" && git push; }
       - name: Collect site
         run: node scripts/build.mjs
-      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

@@ -29,7 +29,7 @@ To add a country, add its code to `ALL` in `scripts/fetch-data.mjs`, its name to
 
 ## Data
 
-`.github/workflows/deploy.yml` refreshes the data and deploys every day and on every push to `main`. A snapshot is committed weekly as a fallback.
+`.github/workflows/deploy.yml` refreshes the data and deploys once a day. A push to `main` deploys with the data that is already live, because JustWatch limits requests. To refresh by hand, run the workflow from the Actions tab. A snapshot is committed weekly as a fallback.
 
 Availability, scores and covers come from JustWatch's undocumented public endpoint. It is tolerated for private, non-commercial use at best, and can change without notice. For anything commercial or permanent, replace `scripts/fetch-data.mjs` with an official source, such as the TMDB API (availability) plus OMDb (IMDb and Rotten Tomatoes scores).
 
