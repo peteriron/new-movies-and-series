@@ -7,6 +7,7 @@ A dark, phone-first web app that lists new movies and series you can watch at ho
 - **Search:** any part of a title, story, genre or platform, across all lists, in the selected sort order.
 - **Share:** a QR code on the Favorites tab opens the app with your favorites (up to 100). The list travels inside the link itself and is not stored anywhere.
 - **Reset:** the Reset button, or a tap on the app title, restores the default search, filters, sorting and country.
+- **Updates:** the app checks for a newer version when it opens and offers to load it. The reset button on the Favorites tab shows the version and has a manual check and a full reset that also clears the app's cached files.
 - **Favorites:** stored in the browser on that device only.
 - Cinema-only, unreleased and pre-order titles are left out.
 
@@ -23,6 +24,8 @@ A dark, phone-first web app that lists new movies and series you can watch at ho
 To add a country, add its code to `ALL` in `scripts/fetch-data.mjs`, its name to `COUNTRIES` in `app.js` and an option in `index.html`. Global merges all of them.
 
 `vendor/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4 by Kazuhiko Arase (MIT).
+
+`node scripts/build.mjs` creates the deployed site in `_site/`, stamped with a version.
 
 ## Data
 

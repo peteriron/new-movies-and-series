@@ -4,9 +4,9 @@ const $ = id => document.getElementById(id);
 const GENRES = { act: 'Action', ani: 'Animation', cmy: 'Comedy', crm: 'Crime', doc: 'Documentary', drm: 'Drama', fml: 'Family', fnt: 'Fantasy', hrr: 'Horror', hst: 'History', msc: 'Music', rly: 'Reality', rma: 'Romance', scf: 'Sci-fi', spt: 'Sport', trl: 'Thriller', war: 'War', wsn: 'Western' };
 const KINDS = { stream: 'Subscription', free: 'Free', rent: 'Rent', buy: 'Buy' };
 const HEADINGS = {
-  month: ['New this month', 'First watchable at home in the last 30 days'],
-  year: ['New this year', 'First watchable at home in the last 12 months'],
-  top: ['Best of all time', 'The highest-rated titles you can watch today'],
+  month: ['New this month', 'Last 30 days'],
+  year: ['New this year', 'Last 12 months'],
+  top: ['Best of all time', 'Watchable today'],
   fav: ['Your favorites', 'Saved to watch later'],
   shared: ['Favorites from a friend'],
 };
@@ -85,8 +85,9 @@ function filtered() {
     .sort(SORTS[state.sort] || SORTS.imdb);
 }
 
-const scores = i => `<div class="scores"><span class="imdb"><b>${i.imdb.toFixed(1)}</b> IMDb</span>${
-  i.rt == null ? '' : `<span class="${i.rt >= 60 ? 'fresh' : 'rotten'}"><b>${i.rt}%</b> Rotten Tomatoes</span>`}</div>`;
+const TOMATO = '<svg class="tomato" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="9" fill="#e5533d"/><path d="M12 7L6.500 5.500 10.500 4 12 1.500 13.500 4l4 1.500z" fill="#6fbf73"/></svg>';
+const scores = (i, full) => `<div class="scores"><span class="imdb"><b>${i.imdb.toFixed(1)}</b> IMDb</span>${
+  i.rt == null ? '' : `<span class="${i.rt >= 60 ? 'fresh' : 'rotten'}"><b>${i.rt}%</b> ${full ? 'Rotten Tomatoes' : `${TOMATO}<span class="sr">Rotten Tomatoes</span>`}</span>`}</div>`;
 
 function meta(i) {
   const old = view() === 'top' || !i.new;
@@ -129,24 +130,33 @@ function renderChips() {
     top.push(counts.get(n)?.p || items.flatMap(i => i.on).find(p => p.n === n) || { n });
   }
   top.sort((a, b) => state.platforms.includes(b.n) - state.platforms.includes(a.n));
-  $('platforms').innerHTML = (state.platforms.length ? '<button class="clear" data-clear>Show all</button>' : '') +
-    top.map(p => `<button data-p="${esc(p.n)}" aria-pressed="${state.platforms.includes(p.n)}">${p.i ? icon(p) : ''}${esc(p.n)}</button>`).join('');
+  $('platforms').innerHTML = (state.platforms.length ? '<button data-clear aria-label="Show all platforms" title="Show all platforms"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' : '') +
+    top.map(p => `<button data-p="${esc(p.n)}" aria-pressed="${state.platforms.includes(p.n)}" aria-label="${esc(p.n)}" title="${esc(p.n)}"${p.i ? `${/Store$/.test(p.n) ? ' class="store"' : ''}>${icon(p)}` : ` class="text">${esc(p.n)}`}</button>`).join('');
+  $('platforms').classList.toggle('some', state.platforms.length > 0);
 }
 
 function render() {
   const list = filtered();
   const isFav = view() === 'fav';
   const isShared = view() === 'shared';
-  $('heading').textContent = query ? `Results for “${query}”` : HEADINGS[view()][0];
-  $('sub').textContent = query ? `${list.length} ${list.length === 1 ? 'title' : 'titles'} across all lists` : isShared ? sharedNote() : HEADINGS[state.tab][1];
-  $('filters').hidden = isFav || isShared;
-  $('reset').hidden = isFav || isShared || isDefault();
-  $('qr').hidden = !isFav;
-  $('addall').hidden = !isShared || list.every(i => favs[i.id]);
   $('country').value = state.country;
   $('genre').value = state.genre;
   $('sort').value = state.sort;
   $('access').value = state.access;
+  $('code').textContent = state.country === 'ALL' ? '' : state.country;
+  for (const k of ['country', 'genre', 'sort', 'access']) $(k).closest('.pick').classList.toggle('on', state[k] !== DEFAULTS[k]);
+  // The filter icons do not show their value, so the line next to the heading does.
+  const label = k => $(k).selectedOptions[0]?.text;
+  const chosen = [
+    state.genre !== 'all' && label('genre'), ...state.platforms,
+    state.access !== 'any' && label('access'), state.sort !== 'imdb' && `by ${label('sort')}`,
+  ].filter(Boolean).join(', ');
+  $('heading').textContent = query ? `Results for “${query}”` : HEADINGS[view()][0];
+  $('sub').textContent = query ? `${list.length} ${list.length === 1 ? 'title' : 'titles'}${chosen && ` · ${chosen}`}` : isShared ? sharedNote() : !isFav && chosen || HEADINGS[state.tab][1];
+  $('filters').hidden = isFav || isShared;
+  $('reset').hidden = isFav || isShared || isDefault();
+  $('qr').hidden = $('about').hidden = !isFav;
+  $('addall').hidden = !isShared || list.every(i => favs[i.id]);
   for (const b of $('type').children) b.setAttribute('aria-pressed', b.dataset.v === state.type);
   for (const b of $('tabs').children) b.setAttribute('aria-current', b.dataset.v === view() ? 'page' : 'false');
   $('count').textContent = Object.keys(favs).length || '';
@@ -193,7 +203,7 @@ function openDetail(id) {
   $('detail').innerHTML = `
     <div class="top"><img src="${poster(i.poster, 332)}" alt="">
       <div><h2 id="d-title">${esc(i.title)}</h2>
-        <p class="meta">${esc(facts)}</p>${scores(i)}
+        <p class="meta">${esc(facts)}</p>${scores(i, true)}
         <p class="meta">Released ${day(i.released)}</p>
         ${i.new ? `<p class="meta">${i.season ? `Season ${i.season} at` : 'At'} home since ${day(i.date)}</p>` : ''}</div></div>
     <p class="full">${esc(i.about)}</p>
@@ -310,6 +320,90 @@ function saveAll() {
   render();
 }
 
+// "dev" when running from source; scripts/build.mjs fills in the real version.
+const VERSION = document.querySelector('meta[name=version]').content;
+let latest = VERSION, dismissed = '', lastCheck = 0;
+
+async function checkVersion() {
+  lastCheck = Date.now();
+  const res = await fetch(`version.json?t=${lastCheck}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(res.status);
+  latest = (await res.json()).version;
+  $('update').hidden = latest === VERSION || latest === dismissed;
+  return latest !== VERSION;
+}
+
+// Quiet check when the app opens or comes back to the screen, at most every 5 minutes.
+function autoCheck() {
+  if (VERSION === 'dev' || document.hidden || Date.now() - lastCheck < 3e5) return;
+  checkVersion().catch(() => {});
+}
+
+// Replaces the browser's cached copies with fresh ones, then restarts the app.
+// Only touches this app's files: other sites on the same domain share its storage.
+async function refreshApp(beforeReload = () => {}) {
+  const page = await fetch(location.pathname, { cache: 'reload' });
+  if (!page.ok) throw new Error(page.status);
+  if (latest !== VERSION && !(await page.text()).includes(`content="${latest}"`)) throw new Error('not published yet');
+  const files = [...document.querySelectorAll('script[src], link[href]')].map(e => e.src || e.href);
+  await Promise.allSettled([...files, `data/${state.country}.json`, 'data/ALL.json'].map(f => fetch(f, { cache: 'reload' })));
+  beforeReload();
+  location.reload();
+}
+
+function openAbout() {
+  $('detail').innerHTML = `
+    <div class="top"><h2 id="d-title">About this app</h2></div>
+    <p class="meta">Version ${esc(VERSION)}</p>
+    <p class="full" id="about-status" role="status"></p>
+    <div class="tool"><p>See if there is a newer version.</p><button data-check>Check for updates</button></div>
+    <div class="tool"><p>Clear the cache, load the newest version and set search, filters, sorting and country back to default. Your favorites are kept.</p><button data-resetapp>Reset app</button></div>
+    <div class="actions"><button data-close>Close</button></div>`;
+  $('detail').showModal();
+}
+
+async function manualCheck(button) {
+  button.disabled = true;
+  $('about-status').textContent = 'Checking…';
+  let text = '';
+  try {
+    dismissed = '';
+    if (await checkVersion()) {
+      button.textContent = 'Update now';
+      delete button.dataset.check;
+      button.dataset.update = '';
+      text = 'A new version is available.';
+    } else text = 'You have the newest version.';
+  } catch { text = 'Could not check for updates. Check your connection and try again.'; }
+  button.disabled = false;
+  if ($('about-status')) $('about-status').textContent = text;
+}
+
+async function restart(button, beforeReload) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Loading…';
+  try { await refreshApp(beforeReload); }
+  catch (err) {
+    button.disabled = false;
+    button.textContent = label;
+    const text = err.message === 'not published yet' ? 'The new version is still being published. Try again in a few minutes.'
+      : 'The newest version could not be loaded. Check your connection and try again.';
+    if ($('detail').open && $('about-status')) $('about-status').textContent = text;
+    else alert(text);
+  }
+}
+
+const resetApp = async button => {
+  // Find out the newest version first, so an old copy is not mistaken for it.
+  await checkVersion().catch(() => {});
+  return restart(button, () => {
+    localStorage.removeItem('rtw-settings-2');
+    localStorage.removeItem('rtw-settings');
+    closeShared();
+  });
+};
+
 const cache = new Map();
 function getData(country) {
   if (!cache.has(country)) {
@@ -359,12 +453,17 @@ document.addEventListener('click', e => {
   else if ('qr' in d) openQr();
   else if ('link' in d) sendLink(b);
   else if ('addall' in d) saveAll();
+  else if (b === $('about')) openAbout();
+  else if ('check' in d) manualCheck(b);
+  else if ('update' in d) restart(b);
+  else if ('later' in d) { dismissed = latest; $('update').hidden = true; }
+  else if ('resetapp' in d) resetApp(b);
   else if ('fav' in d) { toggleFav(d.fav); if (b.closest('dialog')) $('detail').close(); }
   else if ('open' in d) openDetail(d.open);
   else if ('close' in d) $('detail').close();
   else if (b === $('more')) { shown += PAGE; render(); }
 });
-for (const [code, name] of Object.entries(GENRES).sort((a, b) => a[1].localeCompare(b[1]))) $('genre').add(new Option(name, code));
+for (const [code, name] of Object.entries(GENRES).sort((a, b) => a[1].localeCompare(b[1]))) $('genre').firstElementChild.append(new Option(name, code));
 $('search').oninput = e => { query = e.target.value.trim(); shown = PAGE; render(); scrollTo(0, 0); };
 $('search').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('genre').onchange = e => update({ genre: e.target.value });
@@ -375,3 +474,6 @@ $('country').onchange = e => { update({ country: e.target.value, platforms: [] }
 loadCountry();
 loadShared();
 addEventListener('hashchange', loadShared);
+autoCheck();
+document.addEventListener('visibilitychange', autoCheck);
+setInterval(autoCheck, 18e5);
