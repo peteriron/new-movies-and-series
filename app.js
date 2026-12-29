@@ -1,3 +1,5 @@
+import qrcode from './vendor/qrcode.js';
+
 const $ = id => document.getElementById(id);
 const GENRES = { act: 'Action', ani: 'Animation', cmy: 'Comedy', crm: 'Crime', doc: 'Documentary', drm: 'Drama', fml: 'Family', fnt: 'Fantasy', hrr: 'Horror', hst: 'History', msc: 'Music', rly: 'Reality', rma: 'Romance', scf: 'Sci-fi', spt: 'Sport', trl: 'Thriller', war: 'War', wsn: 'Western' };
 const KINDS = { stream: 'Subscription', free: 'Free', rent: 'Rent', buy: 'Buy' };
@@ -6,10 +8,13 @@ const HEADINGS = {
   year: ['New this year', 'First watchable at home in the last 12 months'],
   top: ['Best of all time', 'The highest-rated titles you can watch today'],
   fav: ['Your favorites', 'Saved to watch later'],
+  shared: ['Favorites from a friend'],
 };
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3C5.500 15.800 3 12.500 3 9a4.700 4.700 0 0 1 9-2 4.700 4.700 0 0 1 9 2c0 3.500-2.500 6.800-9 11.300z"/></svg>';
 const COUNTRIES = { BE: 'Belgium', NL: 'Netherlands', GB: 'United Kingdom', US: 'United States' };
 const PAGE = 30;
+// More titles than this makes the QR code too dense to scan easily.
+const MAX_SHARED = 100;
 
 // Storage can be unavailable (private mode) or hold anything; never let it break the app.
 const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
@@ -19,6 +24,7 @@ const DEFAULTS = { type: 'all', genre: 'all', sort: 'imdb', access: 'any', count
 const state = { tab: 'month', ...DEFAULTS, ...load('rtw-settings-2', {}) };
 const favs = load('rtw-favorites', {});
 let query = '';
+let shared = null; // favorites opened from a friend's link: { items, missing, status }
 let items = [], byId = new Map(), shown = PAGE, request = 0, loadError = false;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -44,7 +50,8 @@ const allows = p => state.access === 'any' || p.k.some(k => (state.access === 'b
 const picked = p => !state.platforms.length || state.platforms.includes(p.n);
 
 // A search looks through every list at once, so it acts as a view of its own.
-const view = () => query ? 'search' : state.tab;
+const view = () => query ? 'search' : shared ? 'shared' : state.tab;
+const find = id => byId.get(id) || favs[id]?.item || shared?.items.find(i => i.id === id);
 const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const texts = new WeakMap();
 function textOf(i) {
@@ -63,6 +70,7 @@ function inTab() {
     const saved = Object.values(favs).map(f => f.item).filter(i => !byId.has(i.id));
     return [...items, ...saved].filter(i => words().every(w => textOf(i).includes(w)));
   }
+  if (shared) return shared.items;
   if (state.tab === 'fav') return Object.values(favs).sort((a, b) => b.added - a.added).map(f => byId.get(f.item.id) || f.item);
   if (state.tab === 'top') return items.filter(i => i.top);
   const from = daysAgo(state.tab === 'month' ? 30 : 365);
@@ -71,7 +79,7 @@ function inTab() {
 
 function filtered() {
   // Favorites always show in full: a filter hiding a saved title looks like lost data.
-  if (view() === 'fav') return inTab();
+  if (view() === 'fav' || view() === 'shared') return inTab();
   return inTab()
     .filter(i => wanted(i) && i.on.some(p => allows(p) && picked(p)))
     .sort(SORTS[state.sort] || SORTS.imdb);
@@ -92,11 +100,11 @@ const heart = i => `<button class="heart" data-fav="${esc(i.id)}" aria-pressed="
 function card(i, n) {
   // Lead with the platforms the viewer filtered on.
   const match = i.on.filter(p => allows(p) && picked(p));
-  const on = view() === 'fav' || !match.length ? i.on : match;
+  const on = view() === 'fav' || view() === 'shared' || !match.length ? i.on : match;
   const names = on.length > 2 ? `${on[0].n} and ${on.length - 1} more` : on.map(p => p.n).join(', ');
   return `<li class="card">
     <div class="cover"><img src="${poster(i.poster, 332)}" alt="" loading="lazy" width="104" height="148">${
-      query || state.tab === 'fav' || state.sort === 'date' ? '' : `<span class="rank">${n}</span>`}</div>
+      ['search', 'fav', 'shared'].includes(view()) || state.sort === 'date' ? '' : `<span class="rank">${n}</span>`}</div>
     <div class="info">
       <h2><button class="open" data-open="${esc(i.id)}">${esc(i.title)}</button></h2>
       <p class="meta">${meta(i)}</p>${scores(i)}
@@ -128,10 +136,13 @@ function renderChips() {
 function render() {
   const list = filtered();
   const isFav = view() === 'fav';
-  $('heading').textContent = query ? `Results for “${query}”` : HEADINGS[state.tab][0];
-  $('sub').textContent = query ? `${list.length} ${list.length === 1 ? 'title' : 'titles'} across all lists` : HEADINGS[state.tab][1];
-  $('filters').hidden = isFav;
-  $('reset').hidden = isFav || isDefault();
+  const isShared = view() === 'shared';
+  $('heading').textContent = query ? `Results for “${query}”` : HEADINGS[view()][0];
+  $('sub').textContent = query ? `${list.length} ${list.length === 1 ? 'title' : 'titles'} across all lists` : isShared ? sharedNote() : HEADINGS[state.tab][1];
+  $('filters').hidden = isFav || isShared;
+  $('reset').hidden = isFav || isShared || isDefault();
+  $('qr').hidden = !isFav;
+  $('addall').hidden = !isShared || list.every(i => favs[i.id]);
   $('country').value = state.country;
   $('genre').value = state.genre;
   $('sort').value = state.sort;
@@ -144,7 +155,12 @@ function render() {
   $('more').hidden = list.length <= shown;
   $('empty').hidden = list.length > 0;
   if (!list.length) {
-    $('empty').innerHTML = isFav ? '<p>Tap the heart on any movie or series to save it here for later.</p>'
+    $('empty').innerHTML = isShared ? {
+      loading: '<p>Loading…</p>',
+      error: '<p>The shared favorites could not be loaded. Check your connection and try again.</p><button data-retry>Try again</button>',
+      done: '<p>None of the shared titles is listed anymore.</p>',
+    }[shared.status]
+      : isFav ? '<p>Tap the heart on any movie or series to save it here for later.</p>'
       : loadError ? '<p>The list could not be loaded. Check your connection and try again.</p><button data-retry>Try again</button>'
       : !items.length ? '<p>Loading…</p>'
       : `<p>Nothing matches ${query ? 'this search with the current' : 'these'} filters.</p><button data-reset>Reset search and filters</button>`;
@@ -162,6 +178,7 @@ const isDefault = () => !query && Object.keys(DEFAULTS).every(k => String(state[
 
 // Back to the defaults for search, filters, sorting and country. Favorites stay.
 function reset(changes = {}) {
+  closeShared();
   const reload = state.country !== DEFAULTS.country;
   query = $('search').value = '';
   update({ ...DEFAULTS, ...changes });
@@ -170,7 +187,7 @@ function reset(changes = {}) {
 }
 
 function openDetail(id) {
-  const i = byId.get(id) || favs[id]?.item;
+  const i = find(id);
   if (!i) return;
   const facts = [i.genres.map(g => GENRES[g]).filter(Boolean).slice(0, 3).join(', '), i.mins && `${i.mins} min${i.t === 'series' ? ' per episode' : ''}`].filter(Boolean).join(' · ');
   $('detail').innerHTML = `
@@ -192,16 +209,118 @@ function openDetail(id) {
 
 function toggleFav(id) {
   const before = favs[id];
+  const item = find(id);
   if (before) delete favs[id];
   // Keep a copy, so the favorite survives when the title leaves the lists.
-  else favs[id] = { added: Date.now(), item: byId.get(id) };
+  else favs[id] = { added: Date.now(), item };
   if (!save('rtw-favorites', favs)) {
     if (before) favs[id] = before; else delete favs[id];
     alert('This browser does not allow saving favorites. Try turning off private browsing.');
   }
   $('count').textContent = Object.keys(favs).length || '';
-  if (view() === 'fav') return render();
+  if (view() === 'fav' || view() === 'shared') return render();
   for (const b of document.querySelectorAll('.heart')) if (b.dataset.fav === id) b.setAttribute('aria-pressed', !!favs[id]);
+}
+
+// Shared links look like #f=M1qirfS4x&c=BE: M or S for movie or series, then the
+// title number in base 36. The part after # is never sent to a server.
+const encodeId = id => (id[1] === 'm' ? 'M' : 'S') + Number(id.slice(2)).toString(36);
+const decodeId = ([, kind, n]) => (kind === 'M' ? 'tm' : 'ts') + parseInt(n, 36);
+
+function shareLink() {
+  const saved = Object.entries(favs).sort((a, b) => b[1].added - a[1].added).slice(0, MAX_SHARED);
+  const hash = saved.map(([id]) => encodeId(id)).join('');
+  const url = location.origin + location.pathname;
+  return !hash ? url : `${url}#f=${hash}${state.country === 'ALL' ? '' : `&c=${state.country}`}`;
+}
+
+function openQr() {
+  const total = Object.keys(favs).length;
+  const code = qrcode(0, 'L');
+  code.addData(shareLink());
+  code.make();
+  const size = code.getModuleCount();
+  let path = '';
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (code.isDark(y, x)) path += `M${x} ${y}h1v1h-1z`;
+  const what = !total ? 'You have no favorites yet, so this code only opens the app.'
+    : total > MAX_SHARED ? `This code opens the app with your ${MAX_SHARED} most recent favorites.`
+    : `This code opens the app with your ${total === 1 ? 'favorite' : `${total} favorites`}.`;
+  $('detail').innerHTML = `
+    <div class="top"><h2 id="d-title">Let a friend scan this</h2></div>
+    <p class="meta">${what}</p>
+    <svg class="qr" viewBox="-4 -4 ${size + 8} ${size + 8}" width="400" height="400" role="img" aria-label="QR code" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${size + 8}" height="${size + 8}" fill="#fff"/><path d="${path}" fill="#000"/></svg>
+    <div class="actions"><button data-close>Close</button><button class="save" data-link>${navigator.share ? 'Send link' : 'Copy link'}</button></div>`;
+  $('detail').showModal();
+  $('detail').scrollTop = 0;
+}
+
+async function sendLink(button) {
+  const url = shareLink();
+  try {
+    if (navigator.share) await navigator.share({ title: 'Ready to Watch', url });
+    else { await navigator.clipboard.writeText(url); button.textContent = 'Link copied'; }
+  } catch (err) {
+    if (err.name !== 'AbortError') prompt('Copy this link:', url);
+  }
+}
+
+function sharedNote() {
+  if (shared.status !== 'done') return '';
+  const n = shared.items.length;
+  return `${n} ${n === 1 ? 'title' : 'titles'}. Tap a heart to save one.${shared.missing ? ` ${shared.missing} more no longer listed.` : ''}`;
+}
+
+function closeShared() {
+  if (!shared) return;
+  shared = null;
+  history.replaceState(null, '', location.pathname + location.search);
+}
+
+async function loadShared() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const ids = [...new Set([...(params.get('f') || '').matchAll(/([MS])([0-9a-z]{1,9})/g)].map(decodeId))].slice(0, MAX_SHARED);
+  if (!ids.length) return;
+  const mine = shared = { items: [], missing: 0, status: 'loading' };
+  query = $('search').value = '';
+  shown = PAGE;
+  if ($('detail').open) $('detail').close();
+  render();
+  try {
+    const found = new Map((await getData('ALL')).items.map(i => [i.id, i]));
+    // Some titles are only listed in the sender's country.
+    const from = params.get('c');
+    if (Object.hasOwn(COUNTRIES, from) && ids.some(id => !found.has(id))) {
+      for (const i of (await getData(from)).items) if (!found.has(i.id)) found.set(i.id, i);
+    }
+    mine.items = ids.map(id => found.get(id)).filter(Boolean);
+    mine.missing = ids.length - mine.items.length;
+    mine.status = 'done';
+  } catch { mine.status = 'error'; }
+  if (shared === mine) render();
+}
+
+function saveAll() {
+  const added = shared.items.filter(i => !favs[i.id]);
+  // Earlier titles get later times, which keeps the friend's order.
+  added.forEach((item, n) => { favs[item.id] = { added: Date.now() - n, item }; });
+  if (!save('rtw-favorites', favs)) {
+    for (const i of added) delete favs[i.id];
+    alert('This browser does not allow saving favorites. Try turning off private browsing.');
+  }
+  render();
+}
+
+const cache = new Map();
+function getData(country) {
+  if (!cache.has(country)) {
+    const data = fetch(`data/${country}.json`, { cache: 'no-cache' }).then(res => {
+      if (!res.ok) throw new Error(res.status);
+      return res.json();
+    });
+    data.catch(() => cache.delete(country));
+    cache.set(country, data);
+  }
+  return cache.get(country);
 }
 
 async function loadCountry() {
@@ -210,9 +329,7 @@ async function loadCountry() {
   $('updated').textContent = '';
   render();
   try {
-    const res = await fetch(`data/${state.country}.json`, { cache: 'no-cache' });
-    if (!res.ok) throw new Error(res.status);
-    const data = await res.json();
+    const data = await getData(state.country);
     if (mine !== request) return;
     items = data.items;
     byId = new Map(items.map(i => [i.id, i]));
@@ -229,7 +346,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   const d = b.dataset;
-  if (b.parentElement === $('tabs')) { query = $('search').value = ''; update({ tab: d.v }); scrollTo(0, 0); }
+  if (b.parentElement === $('tabs')) { query = $('search').value = ''; closeShared(); update({ tab: d.v }); scrollTo(0, 0); }
   else if (b.parentElement === $('type')) update({ type: d.v });
   else if ('p' in d) {
     update({ platforms: state.platforms.includes(d.p) ? state.platforms.filter(n => n !== d.p) : [...state.platforms, d.p] });
@@ -238,7 +355,10 @@ document.addEventListener('click', e => {
   else if ('clear' in d) update({ platforms: [] });
   else if (b === $('home')) reset({ tab: 'month' });
   else if ('reset' in d) reset();
-  else if ('retry' in d) loadCountry();
+  else if ('retry' in d) { loadCountry(); loadShared(); }
+  else if ('qr' in d) openQr();
+  else if ('link' in d) sendLink(b);
+  else if ('addall' in d) saveAll();
   else if ('fav' in d) { toggleFav(d.fav); if (b.closest('dialog')) $('detail').close(); }
   else if ('open' in d) openDetail(d.open);
   else if ('close' in d) $('detail').close();
@@ -253,3 +373,5 @@ $('access').onchange = e => update({ access: e.target.value });
 $('country').onchange = e => { update({ country: e.target.value, platforms: [] }); loadCountry(); };
 
 loadCountry();
+loadShared();
+addEventListener('hashchange', loadShared);

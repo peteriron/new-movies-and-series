@@ -39,7 +39,7 @@ select {
 h1 { overflow-wrap: anywhere; font-size: 1.9rem; line-height: 1.15; letter-spacing: -.03em; font-weight: 800; margin-top: 22px; text-wrap: balance; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
 .head > div { min-width: 0; }
-#reset { flex: none; min-height: 44px; margin-bottom: 10px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--accent); color: var(--accent); font-size: .9rem; font-weight: 600; }
+#reset, #qr, #addall { flex: none; min-height: 44px; margin-bottom: 10px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--accent); color: var(--accent); font-size: .9rem; font-weight: 600; }
 #sub { color: var(--dim); margin: 4px 0 16px; }
 
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -104,6 +104,7 @@ dialog::backdrop { background: rgb(4 8 7 / .72); }
 .top { display: flex; gap: 16px; }
 .top > img { width: 124px; aspect-ratio: 166 / 236; object-fit: cover; border-radius: 10px; background: var(--raised); flex: none; }
 .top h2 { font-size: 1.35rem; line-height: 1.2; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.qr { display: block; width: min(100%, 400px, 58dvh); height: auto; margin: 16px auto; border-radius: 12px; }
 dialog .full { margin: 16px 0; }
 dialog h3 { font-size: 1rem; margin-bottom: 6px; }
 .offers { list-style: none; padding: 0; }

@@ -5,6 +5,7 @@ A dark, phone-first web app that lists new movies and series you can watch at ho
 - **This month / This year:** titles that first became watchable at home in the last 30 days / 12 months. A new season counts; an old title moving to another service does not.
 - **All time:** the highest-rated titles you can watch now, sortable by IMDb or Rotten Tomatoes.
 - **Search:** any part of a title, story, genre or platform, across all lists, in the selected sort order.
+- **Share:** a QR code on the Favorites tab opens the app with your favorites (up to 100). The list travels inside the link itself and is not stored anywhere.
 - **Reset:** the Reset button, or a tap on the app title, restores the default search, filters, sorting and country.
 - **Favorites:** stored in the browser on that device only.
 - Cinema-only, unreleased and pre-order titles are left out.
@@ -20,6 +21,8 @@ A dark, phone-first web app that lists new movies and series you can watch at ho
     python3 -m http.server 8000        # then open http://localhost:8000
 
 To add a country, add its code to `ALL` in `scripts/fetch-data.mjs`, its name to `COUNTRIES` in `app.js` and an option in `index.html`. Global merges all of them.
+
+`vendor/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4 by Kazuhiko Arase (MIT).
 
 ## Data
 
